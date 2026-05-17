@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "735447284532",
+    "project_id": "elderlyconnect-c8a09",
+    "storage_bucket": "elderlyconnect-c8a09.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:735447284532:android:990fc89447b50a6532c361",
+        "android_client_info": {
+          "package_name": "com.App.elderlyconnect"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcd6pXcVTv6L6Zxc1EEabt4QEgoXyzxkU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

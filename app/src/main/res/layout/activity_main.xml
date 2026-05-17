@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/main"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F5F5F5">
+
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="ELDERLY CONNECT"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="50dp"
+        android:textColor="#333333"/>
+
+    <Button
+        android:id="@+id/btnDarurat"
+        android:layout_width="250dp"
+        android:layout_height="250dp"
+        android:layout_centerInParent="true"
+        android:backgroundTint="#D32F2F"
+        android:text="SOS"
+        android:textColor="#FFFFFF"
+        android:textSize="50sp"
+        android:textStyle="bold"
+        android:elevation="15dp" />
+
+    <TextView
+        android:id="@+id/txtInstruksi"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/btnDarurat"
+        android:layout_marginTop="-317dp"
+        android:text="TEKAN INI, JIKA IBU BUTUH BANTUAN"
+        android:textColor="#666666"
+        android:textSize="20dp"
+        android:textStyle="bold"
+        android:layout_centerHorizontal="true"/>
+
+    <Button
+        android:id="@+id/btnAman"
+        android:layout_width="201dp"
+        android:layout_height="63dp"
+        android:layout_below="@id/txtInstruksi"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="365dp"
+        android:backgroundTint="#4CAF50"
+        android:text="SAYA SUDAH AMAN"
+        android:textColor="#FFFF" />
+
+</RelativeLayout>
