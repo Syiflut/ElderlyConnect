@@ -1,161 +1,305 @@
 package com.App.elderlyconnect;
 
-import android.Manifest;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.location.Location;
-import android.media.AudioManager;
-import android.media.ToneGenerator;
-import android.net.Uri;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Bundle;
-import android.os.Vibrator;
-import android.speech.RecognizerIntent;
-import android.view.View;
+import android.speech.RecognizerIntent; // API Google Suara jadi Teks
 import android.widget.Button;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
 
 import com.google.android.gms.location.FusedLocationProviderClient;
 import com.google.android.gms.location.LocationServices;
-import com.google.android.gms.tasks.OnSuccessListener;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 
-import java.net.URLEncoder;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements SensorEventListener {
 
-    private FusedLocationProviderClient fusedLocationClient;
+    private static final int REQ_CODE_SPEECH_INPUT = 100; // Kode unik perekaman suara
+
+    private SharedPreferences sharedPreferences;
+    private String role, nomorHPLansia, nomorHPAnak;
+
+    // Lokasi & Firebase
+    private FusedLocationProviderClient fusedLocationProviderClient;
     private DatabaseReference myRef;
     private double lastLatitude = 0.0;
     private double lastLongitude = 0.0;
 
+    // UI
+    private Button btnSOS, btnAman;
+    private TextView tvResetData, tvStatusMonitor, tvResetDataAnak;
+
+    // Sensor & Pemicu
+    private SensorManager sensorManager;
+    private Sensor accelerometer;
+    private static final float AMBANG_BATAS_JATUH = 25.0f;
+    private long waktuTerakhirGuncang = 0;
+    private ValueEventListener anakListener;
+
+    // Variabel penyimpan info pemicu sementara (apakah dari tombol atau sensor jatuh)
+    private String jenisPemicuDarurat = "TOMBOL_SOS_MANUAL";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
 
-        // Inisialisasi Firebase & Lokasi
-        FirebaseDatabase database = FirebaseDatabase.getInstance("https://elderlyconnect-c8a09-default-rtdb.asia-southeast1.firebasedatabase.app/");
-        myRef = database.getReference("status_darurat");
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+        sharedPreferences = getSharedPreferences("AmetraPrefs", Context.MODE_PRIVATE);
+        role = sharedPreferences.getString("user_role", "Lansia");
+        nomorHPLansia = sharedPreferences.getString("no_lansia", "");
+        nomorHPAnak = sharedPreferences.getString("no_anak", "");
 
-        Button btnDarurat = findViewById(R.id.btnDarurat);
-        Button btnAman = findViewById(R.id.btnAman);
+        fusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(this);
+        myRef = FirebaseDatabase.getInstance().getReference("Users");
 
-        btnDarurat.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startVoiceToText(); // BARIS INI WAJIB ADA BIAR MIC NYALA
-                kirimSinyalSOS(); // Mengambil lokasi terbaru sebelum mengirim pesan
+        if (role.equals("Lansia")) {
+            setContentView(R.layout.activity_main);
+            btnSOS = findViewById(R.id.btnSOS);
+            btnAman = findViewById(R.id.btnAman);
+            tvResetData = findViewById(R.id.btnResetData);
+
+            if (tvResetData != null) {
+                tvResetData.setOnClickListener(v -> aksiResetDanKembali());
             }
-        });
+            setupModeLansia();
+        } else {
+            setContentView(R.layout.activity_anak);
+            tvStatusMonitor = findViewById(R.id.tvStatusMonitor);
+            tvResetDataAnak = findViewById(R.id.tvResetDataAnak);
 
-        btnAman.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                myRef.setValue("Kondisi Ibu Sudah aman, Terima Kasih");
-                Toast.makeText(MainActivity.this, "Status Berhasil Direset", Toast.LENGTH_SHORT).show();
+            if (tvResetDataAnak != null) {
+                tvResetDataAnak.setOnClickListener(v -> aksiResetDanKembali());
             }
-        });
+            setupModeAnakMonitoring();
+        }
     }
 
-    private void kirimSinyalSOS() {
-        // Cek Izin Lokasi
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1);
-            return;
+    private void aksiResetDanKembali() {
+        sharedPreferences.edit().clear().apply();
+        Intent intent = new Intent(MainActivity.this, SetupActivity.class);
+        startActivity(intent);
+        finish();
+    }
+
+    private void setupModeLansia() {
+        ambilKoordinatLokasiTerakhir();
+
+        if (btnSOS != null) {
+            btnSOS.setOnClickListener(v -> {
+                jenisPemicuDarurat = "TOMBOL_SOS_MANUAL";
+                mulaiMendengarSuaraLansia(); // Panggil mic perekam suara saat tombol diklik
+            });
         }
 
-        // Ambil Lokasi Terakhir
-        fusedLocationClient.getLastLocation().addOnSuccessListener(this, new OnSuccessListener<Location>() {
-            @Override
-            public void onSuccess(Location location) {
-                String waktu = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+        if (btnAman != null) {
+            btnAman.setOnClickListener(v -> {
+                updateStatusKeFirebase("AMAN");
+                Toast.makeText(this, "Status kembali AMAN", Toast.LENGTH_SHORT).show();
+            });
+        }
 
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager != null) {
+            accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        }
+    }
+
+    // ================= FITUR UTAMA: SPEECH TO TEXT GOOGLE =================
+    private void mulaiMendengarSuaraLansia() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Silakan ucapkan kondisi atau bantuan yang Anda butuhkan...");
+
+        try {
+            startActivityForResult(intent, REQ_CODE_SPEECH_INPUT);
+        } catch (Exception e) {
+            // Jika HP tidak mendukung Speech-to-text, langsung bypass kirim teks standar tanpa mic
+            prosesKirimDataLengkap("Kondisi darurat, lansia butuh pertolongan segera!");
+        }
+    }
+
+    // Tangkapan hasil ketika suara selesai diproses menjadi teks oleh Google
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == REQ_CODE_SPEECH_INPUT) {
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> result = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (result != null && !result.isEmpty()) {
+                    String hasilTeksSuara = result.get(0); // Teks dari ucapan lansia terkunci di sini
+                    prosesKirimDataLengkap(hasilTeksSuara);
+                    return;
+                }
+            }
+            // Jika user membatalkan perekaman mic / tidak bersuara, kirim teks darurat default
+            prosesKirimDataLengkap("Kondisi darurat, membutuhkan bantuan segera!");
+        }
+    }
+
+    // Proses akhir penggabungan Teks Ucapan Suara + Lokasi Maps + Firebase
+    private void prosesKirimDataLengkap(String ucapanLansiaTeks) {
+        updateStatusKeFirebase("🚨 BAHAYA (" + jenisPemicuDarurat + ")");
+        ambilKoordinatLokasiTerakhir();
+
+        String linkMaps = "https://maps.google.com/?q=" + lastLatitude + "," + lastLongitude;
+
+        // Teks dikemas rapi, menampilkan isi ucapan suara lansia asli yang dikonversi
+        String isiTeksWhatsApp = "🚨 *EMERGENCY SYSTEM SOS* 🚨\n\n" +
+                "Orang tua terdeteksi membutuhkan bantuan segera!\n" +
+                "📌 *Pemicu:* " + jenisPemicuDarurat + "\n" +
+                "🗣️ *Pesan Suara Lansia:* \"" + ucapanLansiaTeks + "\"\n\n" +
+                "📍 *Lokasi Peta (Google Maps):*\n" + linkMaps;
+
+        kirimPesanWhatsAppOtomatis(isiTeksWhatsApp);
+    }
+
+    private void ambilKoordinatLokasiTerakhir() {
+        try {
+            fusedLocationProviderClient.getLastLocation().addOnSuccessListener(this, location -> {
                 if (location != null) {
                     lastLatitude = location.getLatitude();
                     lastLongitude = location.getLongitude();
+                    if (!nomorHPLansia.isEmpty()) {
+                        myRef.child(nomorHPLansia).child("Latitude").setValue(lastLatitude);
+                        myRef.child(nomorHPLansia).child("Longitude").setValue(lastLongitude);
+                    }
                 }
-
-                // 1. Buat Pesan Final (Hanya untuk Firebase)
-                String pesanFirebase = "Tolong IBU butuh Bantuan! (Jam: " + waktu + ")";
-                if (location != null) {
-                    pesanFirebase += "\nLokasi: https://www.google.com/maps?q=" + lastLatitude + "," + lastLongitude;
-                } else {
-                    pesanFirebase += "\n(GPS tidak ditemukan)";
-                }
-
-                // 2. Kirim ke Firebase
-                myRef.setValue(pesanFirebase);
-
-                // 3. Jalankan Alarm & Getar
-                aktifkanAlarm();
-            }
-        });
-    }
-
-    private void kirimPesanKeWA(String ucapanEyang) {
-        try {
-            // 1. Siapkan teks pesan yang dinamis
-            String pesanFinal = "Tolong IBU butuh Bantuan! \n" +
-                    "Pesan Suara: " + ucapanEyang + "\n" +
-                    "Lokasi: https://www.google.com/maps?q=" + lastLatitude + "," + lastLongitude;
-
-            // 2. Kirim ke WhatsApp
-            Intent intent = new Intent(Intent.ACTION_VIEW);
-            String url = "https://api.whatsapp.com/send?phone=62895706855454&text=" + URLEncoder.encode(pesanFinal, "UTF-8");
-            intent.setData(Uri.parse(url));
-            startActivity(intent);
-
-            // 3. Update juga ke Realtime Database agar muncul di dashboard
-            myRef.setValue(pesanFinal);
-        } catch (Exception e) {
+            });
+        } catch (SecurityException e) {
             e.printStackTrace();
-            Toast.makeText(this, "Gagal mengirim ke WhatsApp", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void aktifkanAlarm() {
-        ToneGenerator toneGen = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
-        toneGen.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 2000);
-
-        Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-        if (vibrator != null) {
-            vibrator.vibrate(1000);
-        }
-    }
-
-    private void startVoiceToText() {
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID"); // Biar Eyang bisa pakai Bahasa Indonesia
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "IBU, silakan bicara...");
-
+    private void kirimPesanWhatsAppOtomatis(String pesanTeks) {
+        if (nomorHPAnak.isEmpty()) return;
         try {
-            startActivityForResult(intent, 101);
+            String nomorClean = nomorHPAnak.replaceAll("[^0-9]", "");
+            String url = "https://api.whatsapp.com/send?phone=" + nomorClean + "&text=" + android.net.Uri.encode(pesanTeks);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setData(android.net.Uri.parse(url));
+            intent.setPackage("com.whatsapp");
+            startActivity(intent);
         } catch (Exception e) {
-            Toast.makeText(this, "HP tidak mendukung Voice-to-Text", Toast.LENGTH_SHORT).show();
+            try {
+                String nomorClean = nomorHPAnak.replaceAll("[^0-9]", "");
+                String url = "https://api.whatsapp.com/send?phone=" + nomorClean + "&text=" + android.net.Uri.encode(pesanTeks);
+                Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                startActivity(intent);
+            } catch (Exception ex) {
+                Toast.makeText(this, "Aplikasi WhatsApp tidak ditemukan!", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void updateStatusKeFirebase(String status) {
+        if (!nomorHPLansia.isEmpty()) {
+            myRef.child(nomorHPLansia).child("Status_Darurat").setValue(status);
+        }
+    }
+
+    private void setupModeAnakMonitoring() {
+        if (nomorHPLansia.isEmpty()) return;
+
+        anakListener = new ValueEventListener() {
+            @Override
+            public void onDataChange(DataSnapshot snapshot) {
+                if (snapshot.exists()) {
+                    String status = snapshot.getValue(String.class);
+                    perbaruiTampilanLayarAnak(status);
+                }
+            }
+            @Override
+            public void onCancelled(DatabaseError error) {}
+        };
+        myRef.child(nomorHPLansia).child("Status_Darurat").addValueEventListener(anakListener);
+    }
+
+    private void perbaruiTampilanLayarAnak(String status) {
+        if (status == null || tvStatusMonitor == null) return;
+
+        tvStatusMonitor.setText(status);
+
+        if (status.contains("BAHAYA")) {
+            tvStatusMonitor.setBackgroundColor(Color.RED);
+            tvStatusMonitor.setTextColor(Color.WHITE);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("🚨 PERINGATAN DARURAT! 🚨")
+                    .setMessage("Orang tua mendesak membutuhkan bantuan! Periksa pesan WhatsApp Anda sekarang!")
+                    .setPositiveButton("SAYA MENGERTI", null)
+                    .setCancelable(false)
+                    .show();
+        } else {
+            tvStatusMonitor.setBackgroundColor(Color.parseColor("#4CAF50"));
+            tvStatusMonitor.setTextColor(Color.WHITE);
         }
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 101 && resultCode == RESULT_OK && data != null) {
-            ArrayList<String> hasil = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (hasil != null && !hasil.isEmpty()) {
-                String ucapanEyang = hasil.get(0);
-                // Panggil fungsi kirim pesan WA dengan menyertakan ucapan tadi
-                kirimPesanKeWA(ucapanEyang);
+    public void onSensorChanged(SensorEvent event) {
+        if (role != null && role.equals("Lansia") && event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            float x = event.values[0];
+            float y = event.values[1];
+            float z = event.values[2];
+
+            double totalGayaG = Math.sqrt(x * x + y * y + z * z);
+
+            if (totalGayaG > AMBANG_BATAS_JATUH) {
+                long waktuSekarang = System.currentTimeMillis();
+                if (waktuSekarang - waktuTerakhirGuncang > 3000) {
+                    waktuTerakhirGuncang = waktuSekarang;
+
+                    jenisPemicuDarurat = "LANSIA_TERJATUH_DETEKSI_SENSOR";
+                    mulaiMendengarSuaraLansia(); // Sensor mendeteksi jatuh -> langsung nyalakan mic rekam keluhan suara
+                }
             }
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (role != null && role.equals("Lansia") && sensorManager != null && accelerometer != null) {
+            sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (role != null && role.equals("Lansia") && sensorManager != null) {
+            sensorManager.unregisterListener(this);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (role != null && role.equals("Anak") && myRef != null && anakListener != null) {
+            myRef.child(nomorHPLansia).child("Status_Darurat").removeEventListener(anakListener);
         }
     }
 }

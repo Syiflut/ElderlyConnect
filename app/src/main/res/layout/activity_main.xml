@@ -10,14 +10,14 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="ELDERLY CONNECT"
-        android:textSize="24sp"
+        android:textSize="28sp"
         android:textStyle="bold"
         android:layout_centerHorizontal="true"
         android:layout_marginTop="50dp"
         android:textColor="#333333"/>
 
     <Button
-        android:id="@+id/btnDarurat"
+        android:id="@+id/btnSOS"
         android:layout_width="250dp"
         android:layout_height="250dp"
         android:layout_centerInParent="true"
@@ -29,14 +29,14 @@
         android:elevation="15dp" />
 
     <TextView
-        android:id="@+id/txtInstruksi"
+        android:id="@+id/tvJudulUtama"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_below="@id/btnDarurat"
+        android:layout_below="@id/btnSOS"
         android:layout_marginTop="-317dp"
-        android:text="TEKAN INI, JIKA IBU BUTUH BANTUAN"
+        android:text="TEKAN SOS INI, JIKA IBU BUTUH BANTUAN"
         android:textColor="#666666"
-        android:textSize="20dp"
+        android:textSize="19dp"
         android:textStyle="bold"
         android:layout_centerHorizontal="true"/>
 
@@ -44,11 +44,22 @@
         android:id="@+id/btnAman"
         android:layout_width="201dp"
         android:layout_height="63dp"
-        android:layout_below="@id/txtInstruksi"
+        android:layout_below="@id/tvJudulUtama"
         android:layout_centerHorizontal="true"
-        android:layout_marginTop="365dp"
+        android:layout_marginTop="297dp"
         android:backgroundTint="#4CAF50"
         android:text="SAYA SUDAH AMAN"
         android:textColor="#FFFF" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnResetData"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Ubah Nomor / Reset Data"
+        android:textColor="#6C757D"
+        android:textSize="14sp"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="24dp" />
 </RelativeLayout>
